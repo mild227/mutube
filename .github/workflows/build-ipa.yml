@@ -1,0 +1,65 @@
+name: Build MuTube IPA
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: Check prerequisites
+        env:
+          ZIP_PASSWORD: ${{ secrets.ZIP_PASSWORD }}
+        run: |
+          if (( ${#ZIP_PASSWORD} < 20 )); then
+            echo '::error::Set ZIP_PASSWORD to at least 20 random characters.'
+            exit 1
+          fi
+          unset ZIP_PASSWORD
+          xcrun --sdk appletvos --show-sdk-path
+          uv python install 3.14
+      - name: Fetch tvOS IPA
+        env:
+          IPA_URL: ${{ secrets.IPA_URL }}
+        run: |
+          umask 077
+          if [[ "$IPA_URL" != https://* ]] || ! curl -qfsSL --globoff --proto '=https' --proto-redir '=https' \
+            --max-time 300 --max-filesize 1073741824 --output input.ipa -- "$IPA_URL" 2>/dev/null; then
+            echo '::error::Check IPA_URL: expected a valid HTTPS direct download (max 1 GiB).'
+            exit 1
+          fi
+      - name: Build and verify tvOS IPA
+        run: |
+          python3 .github/verify_ipa.py input.ipa
+          make -B YOUTUBE_IPA=input.ipa KEEP_SUPPORTED_DEVICES=0 > /dev/null 2>&1 || {
+            echo '::error::Build failed. Check compatibility with unencrypted tvOS YouTube 4.54.01.'
+            exit 1
+          }
+          python3 .github/verify_ipa.py input.ipa mutube.ipa
+      - name: Encrypt and verify ZIP
+        env:
+          ZIP_PASSWORD: ${{ secrets.ZIP_PASSWORD }}
+        run: uv run --with pyzipper==0.3.6 python .github/package_ipa.py
+      - name: Remove plaintext files
+        if: always()
+        run: rm -f -- input.ipa mutube.ipa
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutube
+          path: mutube-aes.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - name: Remove local archive
+        if: always()
+        run: rm -f -- mutube-aes.zip
