@@ -45,7 +45,7 @@ try {
   vp9Hw = !!originalIsTypeSupported('video/webm; codecs="vp09.00.41.08"');
 } catch (e) {}
 
-var BLOCK_4K_HDR = false;
+var BLOCK_4K_HDR = true; /* For AppleTV 4k (1st Gen) - Otherwise false) */
 var ua = navigator.userAgent || '';
 var fastBox = /AppleTV(11|14|18)[-,]1/.test(ua);
 var hdBox = /AppleTV5[-,]3/.test(ua);
